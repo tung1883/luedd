@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="dark">
+  <title>Lüdd</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="../icon48.png" alt="">
+    <h1>Lüdd</h1>
+    <button id="refresh" class="ghost" type="button">Refresh</button>
+  </header>
+
+  <div id="banner-offline" class="banner bad" role="status" hidden>The Lüdd app cannot be reached.</div>
+  <div id="banner-paused" class="banner warn" role="status" hidden>Monitoring is turned off in the app.</div>
+
+  <section class="filters">
+    <input id="search" type="search" placeholder="Search detections" aria-label="Search detections">
+    <div class="pair">
+      <select id="type" aria-label="Type"></select>
+      <input id="hide" type="text" placeholder="Hide words" aria-label="Hide entries containing these words">
+    </div>
+    <div class="tally">
+      <span id="tally"></span>
+      <button id="reset" class="link" type="button">Reset filters</button>
+    </div>
+  </section>
+
+  <main>
+    <ul id="list"></ul>
+    <p id="empty" class="empty" hidden></p>
+  </main>
+
+  <footer>
+    <div class="line">
+      <label class="switch"><input id="monitor" type="checkbox"><span class="track"></span><span>Monitoring</span></label>
+      <label class="mode">Page button
+        <select id="bar-mode">
+          <option value="video">On video</option>
+          <option value="all">Everywhere</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+    </div>
+    <div class="line">
+      <span class="hint">Other formats? Play or open the file, then refresh.</span>
+      <button id="clear" class="ghost" type="button">Clear all</button>
+    </div>
+  </footer>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

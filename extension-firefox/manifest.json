@@ -1,104 +1,32 @@
 {
-    "name": "Lüdd Integration Module",
-    "action": {},
-    "manifest_version": 3,
-    "version": "0.1.0",
-    "description": "Download with Lüdd.",
-    "host_permissions": [
-        "*://*/*"
-    ],
-    "permissions": [
-        "downloads",
-        "cookies",
-        "webRequest",
-        "tabs",
-        "storage",
-        "contextMenus",
-        "alarms",
-        "webNavigation"
-    ],
-    "background": {
-        "scripts": [
-            "main.js"
-        ],
-        "type": "module"
-    },
-    "web_accessible_resources": [
-        {
-            "resources": [
-                "icon48.png"
-            ],
-            "matches": [
-                "*://*/*"
-            ]
-        }
-    ],
-    "icons": {
-        "16": "icon16.png",
-        "48": "icon48.png",
-        "128": "icon128.png"
-    },
-    "browser_specific_settings": {
-        "gecko": {
-            "id": "luedd@example.invalid",
-            "strict_min_version": "140.0",
-            "data_collection_permissions": {
-                "required": [
-                    "none"
-                ]
-            }
-        }
-    },
-    "content_scripts": [
-        {
-            "matches": [
-                "*://*.instagram.com/*"
-            ],
-            "js": [
-                "ig-hook.js"
-            ],
-            "run_at": "document_start",
-            "world": "MAIN"
-        },
-        {
-            "matches": [
-                "*://*.instagram.com/*"
-            ],
-            "js": [
-                "content-ig.js"
-            ],
-            "run_at": "document_idle"
-        },
-        {
-            "matches": [
-                "*://*/*"
-            ],
-            "js": [
-                "content-magnet.js"
-            ],
-            "run_at": "document_start",
-            "all_frames": true
-        },
-        {
-            "matches": [
-                "*://*.google.com/*",
-                "*://*.scribd.com/*",
-                "*://*.studocu.com/*"
-            ],
-            "js": [
-                "docs-adapters.js"
-            ],
-            "run_at": "document_idle"
-        },
-        {
-            "matches": [
-                "*://*/*"
-            ],
-            "js": [
-                "content-bar.js"
-            ],
-            "run_at": "document_idle",
-            "all_frames": true
-        }
-    ]
+  "manifest_version": 3,
+  "name": "Lüdd Integration Module",
+  "version": "0.2.0",
+  "description": "Download with Lüdd.",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "host_permissions": ["*://*/*"],
+  "permissions": ["downloads", "cookies", "webRequest", "tabs", "storage", "contextMenus", "alarms", "webNavigation"],
+  "background": { "scripts": ["background/main.js"], "type": "module" },
+  "action": {
+    "default_title": "Lüdd",
+    "default_popup": "ui/popup.html",
+    "default_icon": { "16": "icon16-mono.png", "48": "icon48-mono.png", "128": "icon128-mono.png" }
+  },
+  "web_accessible_resources": [
+    { "resources": ["icon48.png"], "matches": ["*://*/*"] }
+  ],
+  "content_scripts": [
+    { "matches": ["*://*.instagram.com/*"], "js": ["ig-hook.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["*://*.instagram.com/*"], "js": ["content-ig.js"], "run_at": "document_idle" },
+    { "matches": ["*://*/*"], "js": ["content-magnet.js"], "run_at": "document_start", "all_frames": true },
+    { "matches": ["*://*.google.com/*", "*://*.scribd.com/*", "*://*.studocu.com/*"], "js": ["docs-adapters.js"], "run_at": "document_idle" },
+    { "matches": ["*://*/*"], "js": ["content-bar.js"], "run_at": "document_idle", "all_frames": true }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "luedd@example.invalid",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
 }
