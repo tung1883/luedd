@@ -126,4 +126,33 @@ mod tests {
         let plain = vec![1, 2, 3, 4, 5];
         assert_eq!(extract_ts_payload(&plain), &plain[..]);
     }
+
+    // GIF magic starts with 'G' = 0x47, which is also the MPEG-TS sync byte.
+    // The streak check must not false-positive on offset 0: buf[188] is inside
+    // TS payload (not a sync byte), so the streak breaks there, and the scan
+    // continues to find the real TS start at offset 6.
+    #[test]
+    fn detects_ts_hidden_behind_fake_gif89a_header() {
+        // GIF89a magic: 47 49 46 38 39 61 (6 bytes)
+        let fake_gif = vec![0x47, 0x49, 0x46, 0x38, 0x39, 0x61];
+        let ts = make_ts_stream(10);
+        let mut disguised = fake_gif.clone();
+        disguised.extend_from_slice(&ts);
+
+        let offset = find_hidden_ts_offset_default(&disguised).expect("should find TS after GIF header");
+        assert_eq!(offset, fake_gif.len(), "should skip GIF magic, not start at byte 0");
+        assert_eq!(&disguised[offset..], &ts[..]);
+    }
+
+    #[test]
+    fn detects_ts_hidden_behind_fake_gif87a_header() {
+        // GIF87a magic: 47 49 46 38 37 61 (6 bytes)
+        let fake_gif = vec![0x47, 0x49, 0x46, 0x38, 0x37, 0x61];
+        let ts = make_ts_stream(10);
+        let mut disguised = fake_gif.clone();
+        disguised.extend_from_slice(&ts);
+
+        let offset = find_hidden_ts_offset_default(&disguised).expect("should find TS after GIF header");
+        assert_eq!(offset, fake_gif.len());
+    }
 }
