@@ -131,6 +131,14 @@ Keep chosen sites from being picked up.
 
 Notice files that were downloaded before, by content and not only by name.
 
+## Related projects
+
+Other projects by the same author:
+
+- [Umbr](https://github.com/tung1883/umbr): Run many AI coding agents without losing grip on your system.
+- [Totality](https://github.com/tung1883/totality): A fast file manager for Windows: PC drives, Mac disks, clouds, free encrypted storage.
+- [Plain](https://github.com/tung1883/plain): A minimal Android phone that still gets work done.
+
 ## License
 
 [MIT](LICENSE)
