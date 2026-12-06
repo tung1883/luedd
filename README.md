@@ -29,8 +29,9 @@ extension, queue it in the desktop app, or script it from the command line.
 
 ## Download
 
-There is no packaged release yet. Build it with Rust:
-[Developing Lüdd](HACKING.md).
+Windows: download the installer and the browser extension from the [latest release](https://github.com/tung1883/luedd/releases/latest). It is a beta and not signed, so Windows shows a warning; the release notes explain how to continue. You also need ffmpeg on your `PATH`.
+
+To build it yourself, see [Developing Lüdd](HACKING.md).
 
 ## Documentation
 
