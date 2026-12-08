@@ -20,7 +20,7 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{Mutex, Semaphore};
 
-use super::{BackendConfig, Confidence, DownloadBackend, DownloadReq, Outcome, Sniff};
+use super::{BackendConfig, Confidence, DownloadBackend, DownloadReq, Outcome, ProbeFailure, Sniff};
 
 /// Hosts routed to yt-dlp. Bare media URLs (`.mp4`, `.m3u8`) stay on the fast
 /// built-in path.
@@ -73,7 +73,10 @@ fn is_transient(err: &str) -> bool {
         .any(|p| e.contains(p))
 }
 
-const EXTRACT_TIMEOUT: Duration = Duration::from_secs(210);
+/// Someone is waiting on an extraction (quality menu), and the extension gives
+/// up after 60 s: fail fast instead of retrying like a download does.
+const EXTRACT_ARGS: &[&str] = &["--force-ipv4", "--extractor-retries", "1", "--socket-timeout", "15"];
+const EXTRACT_TIMEOUT: Duration = Duration::from_secs(50);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const MAX_JSON_BYTES: usize = 48 * 1024 * 1024;
 
@@ -97,8 +100,6 @@ impl YtdlpBackend {
         if let Some(hit) = self.info_cache.lock().await.get(url).cloned() {
             return Ok(hit);
         }
-        let _permit = self.slots.acquire().await.expect("semaphore closed");
-
         let bin = ytdlp_bin(cfg);
         let mut args: Vec<String> = vec![
             "--no-warnings".into(),
@@ -107,7 +108,8 @@ impl YtdlpBackend {
             "--no-playlist".into(),
             "-J".into(),
         ];
-        args.extend(RESILIENCE_ARGS.iter().map(|s| s.to_string()));
+        args.extend(EXTRACT_ARGS.iter().map(|s| s.to_string()));
+        args.extend(js_runtime_args());
         if let Some(browser) = &cfg.cookies_from_browser {
             args.push("--cookies-from-browser".into());
             args.push(browser.clone());
@@ -119,21 +121,18 @@ impl YtdlpBackend {
         }
         args.push(url.to_string());
 
-        let mut attempt = 0u32;
-        let json = loop {
-            match spawn_json(&bin, &args, EXTRACT_TIMEOUT).await {
-                Ok(v) => break v,
-                Err(e) if attempt < 2 && is_transient(&e.to_string()) => {
-                    attempt += 1;
-                    tokio::time::sleep(Duration::from_secs(5 * attempt as u64)).await;
-                }
-                Err(e) => {
-                    return Err(e).with_context(|| {
-                        format!("yt-dlp extraction failed for {url} (is yt-dlp installed / on PATH?)")
-                    })
-                }
-            }
+        // the time limit covers waiting for a free slot too
+        let run = async {
+            let _permit = self.slots.acquire().await.expect("semaphore closed");
+            spawn_json(&bin, &args, EXTRACT_TIMEOUT).await
         };
+        let result = tokio::time::timeout(EXTRACT_TIMEOUT, run)
+            .await
+            .unwrap_or_else(|_| Err(anyhow!("{} timed out", bin.display())));
+        let json = result.map_err(|e| {
+            tracing::warn!(%url, error = %e, "yt-dlp extraction failed");
+            anyhow::Error::new(explain_failure(&e.to_string()))
+        })?;
         let info = Arc::new(json);
         self.info_cache.lock().await.insert(url.to_string(), info.clone());
         Ok(info)
@@ -263,6 +262,7 @@ impl DownloadBackend for YtdlpBackend {
             out_tmpl.to_string_lossy().into_owned(),
         ];
         args.extend(RESILIENCE_ARGS.iter().map(|s| s.to_string()));
+        args.extend(js_runtime_args());
         if let Some(rate) = req.config.ytdlp_limit_rate.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             args.push("--limit-rate".into());
             args.push(rate.to_string());
@@ -513,7 +513,53 @@ fn ytdlp_bin(cfg: &BackendConfig) -> PathBuf {
             }
         }
     }
-    super::which_on_path("yt-dlp").unwrap_or_else(|| PathBuf::from("yt-dlp"))
+    super::which_on_path("yt-dlp")
+        .or_else(user_scripts_ytdlp)
+        .unwrap_or_else(|| PathBuf::from("yt-dlp"))
+}
+
+/// `pip install --user` puts yt-dlp in `%APPDATA%\Python\Python3xx\Scripts`,
+/// which is usually not on PATH. Newest Python wins.
+fn user_scripts_ytdlp() -> Option<PathBuf> {
+    let root = PathBuf::from(std::env::var_os("APPDATA")?).join("Python");
+    std::fs::read_dir(root)
+        .ok()?
+        .flatten()
+        .map(|dir| dir.path().join("Scripts").join("yt-dlp.exe"))
+        .filter(|exe| exe.is_file())
+        .max_by_key(|exe| {
+            let version = exe.ancestors().nth(2).and_then(Path::file_name).and_then(|n| n.to_str()).unwrap_or("");
+            version.trim_start_matches("Python").parse::<u32>().unwrap_or(0)
+        })
+}
+
+/// YouTube extraction needs a JavaScript runtime, and yt-dlp only looks for
+/// deno unless told otherwise.
+fn js_runtime_args() -> Vec<String> {
+    if super::which_on_path("deno").is_none() && super::which_on_path("node").is_some() {
+        vec!["--js-runtimes".into(), "node".into()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// A short explanation fit for the browser's quality menu.
+fn explain_failure(err: &str) -> ProbeFailure {
+    let lower = err.to_ascii_lowercase();
+    let (title, message, action) = if lower.starts_with("could not run") {
+        ("yt-dlp did not start", "Check its path in L\u{fc}dd's settings.", Some("open"))
+    } else if lower.contains("not a bot") || lower.contains("http error 429") {
+        ("Blocked by the site", "It asked for a bot check. Set browser cookies in L\u{fc}dd's settings, or wait a while.", Some("open"))
+    } else if lower.contains("requested format is not available") {
+        // what a missing challenge solver looks like on YouTube
+        ("Qualities unavailable", "yt-dlp found no video formats. Updating it usually fixes this.", Some("update"))
+    } else if lower.contains("timed out") {
+        ("yt-dlp took too long", "The site or your connection may be slow.", None)
+    } else {
+        ("Qualities unavailable", "yt-dlp could not read this page.", None)
+    };
+    let detail = err.find("ERROR: ").map_or(err, |at| &err[at..]);
+    ProbeFailure { title, message, action, detail: detail.chars().take(300).collect() }
 }
 
 /// For the Settings status line: `(installed, version, resolved_program)`.
@@ -628,6 +674,7 @@ async fn spawn_json(bin: &Path, args: &[String], timeout: Duration) -> Result<Va
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd.kill_on_drop(true);
 
     let output = match tokio::time::timeout(timeout, cmd.output()).await {
         Ok(Ok(o)) => o,
@@ -772,4 +819,22 @@ fn parse_size(s: &str) -> Option<u64> {
 
 fn parse_rate(s: &str) -> Option<u64> {
     parse_size(s.trim_end_matches("/s").trim())
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::explain_failure;
+
+    #[test]
+    fn failures_are_explained() {
+        let case = |err| {
+            let f = explain_failure(err);
+            (f.title, f.action)
+        };
+        assert_eq!(case("could not run yt-dlp: not found"), ("yt-dlp did not start", Some("open")));
+        assert_eq!(case("ERROR: Sign in to confirm you're not a bot"), ("Blocked by the site", Some("open")));
+        assert_eq!(case("ERROR: Requested format is not available"), ("Qualities unavailable", Some("update")));
+        assert_eq!(case("yt-dlp timed out"), ("yt-dlp took too long", None));
+        assert_eq!(explain_failure("exited with 1: ERROR: Video unavailable").detail, "ERROR: Video unavailable");
+    }
 }

@@ -112,6 +112,26 @@ impl EntryMeta {
     }
 }
 
+/// Why a quality probe failed, worded for the browser's quality menu.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ProbeFailure {
+    pub title: &'static str,
+    pub message: &'static str,
+    /// What the menu offers besides retrying: "update" or "open".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<&'static str>,
+    /// The raw error line.
+    pub detail: String,
+}
+
+impl std::fmt::Display for ProbeFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.title, self.detail)
+    }
+}
+
+impl std::error::Error for ProbeFailure {}
+
 #[async_trait::async_trait]
 pub trait DownloadBackend: Send + Sync {
     fn id(&self) -> &'static str;

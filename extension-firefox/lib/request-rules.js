@@ -18,10 +18,9 @@ export function methodAllowed(method, host, matchingHosts) {
   return method === "GET" || hostInList(host, matchingHosts);
 }
 
-function isExcluded(path, mime) {
-  if (isSegmentPath(path)) return true;
-  return (mime === "video/mp2t" || mime === "application/octet-stream") && /\d/.test(path);
-}
+// Raw bytes under a numbered path are usually segments, but some CDNs serve playlists like this too.
+const looksNumbered = (path, mime) =>
+  (mime === "video/mp2t" || mime === "application/octet-stream") && /\d/.test(path);
 
 function matchReason(url, mime, headers, config) {
   const pathExt = extensionOfUrl(url.href);
@@ -44,7 +43,8 @@ function matchReason(url, mime, headers, config) {
 
 function worthSniffing(method, status, mime, length) {
   if (method !== "GET" || (status !== 200 && status !== 206)) return false;
-  const vague = mime === "" || mime.startsWith("image/") || mime === "text/plain" || mime === "application/octet-stream";
+  const vague = mime === "" || mime.startsWith("image/") || mime === "text/plain" ||
+    mime === "application/octet-stream" || mime === "binary/octet-stream";
   return vague && (length === null || (length >= SNIFF_MIN_BYTES && length <= SNIFF_MAX_BYTES));
 }
 
@@ -62,9 +62,13 @@ export function judgeResponse({ url, method, status, headers }, config) {
 
   const mime = mimeOf(headers);
   if (isPlaylistType(mime)) return { report: true, sniff: false, reason: "playlist" };
-  if (isExcluded(parsed.pathname, mime)) return no("segment");
+  const playlistPath = /\.(m3u8|mpd)$/i.test(parsed.pathname);
+  if (!playlistPath && isSegmentPath(parsed.pathname)) return no("segment");
 
   const length = resourceLength(headers, status);
+  if (!playlistPath && looksNumbered(parsed.pathname, mime)) {
+    return { report: false, sniff: worthSniffing(method, status, mime, length), reason: "segment" };
+  }
   let reason = matchReason(parsed, mime, headers, config);
   const image = mime.startsWith("image/") || IMAGE_EXTS.includes(extensionOfUrl(parsed.href));
   if (reason && image && length !== null && length < MIN_IMAGE_BYTES) reason = null;

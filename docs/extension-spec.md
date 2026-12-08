@@ -61,7 +61,7 @@ Delete: `register.html`, `register.js`, `xdm-logo-orange.png`, `disabled.html` (
 ## 3. Detecting media from network traffic
 
 - Observe HTTP and HTTPS. Keep the request headers until the response headers arrive; GET only, except for hosts in `matchingHosts`. Bound the pending set (about 1000 entries, 60 seconds).
-- Never report: blocked hosts; stream segments (`.ts`, `.m4s`, or paths like `segment-12`, `chunk_3`, `frag4`); `video/mp2t` or `application/octet-stream` responses whose path contains digits.
+- Never report: blocked hosts; stream segments (`.ts`, `.m4s`, or paths like `segment-12`, `chunk_3`, `frag4`); `video/mp2t` or `application/octet-stream` responses whose path contains digits (these are still checked for disguised playlists). Paths ending in `.m3u8` or `.mpd` are never treated as segments.
 - Always report playlist content types (HLS, DASH, Smooth Streaming).
 - Otherwise report when any of these match: media extension (`requestFileExts` from the app, with a built-in default list), configured URL patterns, media content type, download extension in the path or in `Content-Disposition`, or a matching host.
 - Skip images smaller than 20,000 bytes when the length is known.

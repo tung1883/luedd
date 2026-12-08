@@ -1,15 +1,20 @@
 import { filterList, TYPE_CHOICES } from "../lib/list-filter.js";
 import { listType } from "../lib/media-kind.js";
 import { isWebUrl, shortenMiddle } from "../lib/urls.js";
+import { dropdown } from "./dropdown.js";
+import { overlayScrollbar } from "./overlay-scrollbar.js";
 
 const ext = globalThis.browser?.runtime ? globalThis.browser : globalThis.chrome;
 const $ = id => document.getElementById(id);
 const POLL_MS = 3000;
 const ADDRESS_CHARS = 52;
+const UPDATE_COMMAND = 'python -m pip install --user -U "yt-dlp[default]"';
+const BAR_MODES = [["video", "On video"], ["all", "Everywhere"], ["off", "Off"]];
 
 const state = { list: [], connected: true, appEnabled: true, enabled: true, loaded: false };
 const rows = new Map(); // address -> row
 const filters = { query: "", type: "all", hide: "" };
+let showType, showBarMode;
 
 async function ask(message) {
   try {
@@ -100,6 +105,32 @@ function copyable(label, value) {
   return line;
 }
 
+function failureNotice(error, retry) {
+  const notice = element("div", "notice");
+  const actions = element("div", "actions");
+  actions.append(button("main-action", "Try again", retry));
+  if (error.action === "open") {
+    actions.append(button("ghost", "Open L\u00fcdd", () => ask({ type: "focus-app" })));
+  } else if (error.action === "update") {
+    const copy = button("ghost", "Copy update command", async () => {
+      try {
+        await navigator.clipboard.writeText(UPDATE_COMMAND);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Copy failed";
+      }
+    });
+    actions.append(copy);
+  }
+  notice.append(element("strong", "", error.title), element("p", "", error.message), actions);
+  if (error.detail) {
+    const details = element("details");
+    details.append(element("summary", "", "Details"), element("code", "", error.detail));
+    notice.append(details);
+  }
+  return notice;
+}
+
 async function loadQualities(row) {
   row.qualitiesAsked = true;
   row.qualities.replaceChildren(element("span", "muted", "Checking qualities\u2026"));
@@ -107,6 +138,11 @@ async function loadQualities(row) {
   if (!reply) {
     row.qualitiesAsked = false;
     row.qualities.replaceChildren();
+    return;
+  }
+  if (reply.error) {
+    row.qualitiesAsked = false; // opening the row again retries
+    row.qualities.replaceChildren(failureNotice(reply.error, () => loadQualities(row)));
     return;
   }
   const variants = reply.variants || [];
@@ -242,16 +278,26 @@ function saveFilters() {
 }
 
 function bindControls() {
-  const type = $("type");
-  for (const [value, label] of TYPE_CHOICES) type.append(new Option(label, value));
+  showType = dropdown($("type"), {
+    label: "Type",
+    choices: TYPE_CHOICES,
+    value: filters.type,
+    onPick: type => { filters.type = type; saveFilters(); render(); },
+  });
+  showBarMode = dropdown($("bar-mode"), {
+    label: "Page button",
+    choices: BAR_MODES,
+    value: "video",
+    onPick: barMode => ext.storage.local.set({ barMode }),
+  });
+  overlayScrollbar(document.querySelector("main"), $("rail"));
   $("search").addEventListener("input", e => { filters.query = e.target.value; render(); });
-  type.addEventListener("change", () => { filters.type = type.value; saveFilters(); render(); });
   $("hide").addEventListener("input", e => { filters.hide = e.target.value; saveFilters(); render(); });
   $("reset").addEventListener("click", () => {
     Object.assign(filters, { query: "", type: "all", hide: "" });
     $("search").value = "";
     $("hide").value = "";
-    type.value = "all";
+    showType("all");
     saveFilters();
     render();
   });
@@ -262,15 +308,14 @@ function bindControls() {
     await ask({ type: "cmd", enabled: state.enabled });
     refresh();
   });
-  $("bar-mode").addEventListener("change", e => ext.storage.local.set({ barMode: e.target.value }));
 }
 
 async function start() {
   bindControls();
   const stored = (await ext.storage.local.get(["barMode", "popupFilters"])) || {};
-  $("bar-mode").value = stored.barMode || "video";
+  showBarMode(stored.barMode || "video");
   Object.assign(filters, stored.popupFilters || {});
-  $("type").value = filters.type;
+  showType(filters.type);
   $("hide").value = filters.hide;
   await refresh();
   setInterval(refresh, POLL_MS);

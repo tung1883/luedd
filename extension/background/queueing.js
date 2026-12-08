@@ -10,5 +10,8 @@ export async function queueById(id, quality) {
 export async function qualitiesOf(id) {
   const { data } = await post("/probe-quality", { vid: id }, { timeout: 60000 });
   takeReply(data);
-  return Array.isArray(data?.qualityVariants) ? data.qualityVariants : [];
+  if (!data) {
+    return { variants: [], error: { title: "No answer from L\u00fcdd", message: "Check that the app is running.", action: "open" } };
+  }
+  return { variants: Array.isArray(data.qualityVariants) ? data.qualityVariants : [], error: data.qualityError || null };
 }

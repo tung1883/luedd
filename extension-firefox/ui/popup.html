@@ -19,7 +19,7 @@
   <section class="filters">
     <input id="search" type="search" placeholder="Search detections" aria-label="Search detections">
     <div class="pair">
-      <select id="type" aria-label="Type"></select>
+      <div id="type" class="dd"></div>
       <input id="hide" type="text" placeholder="Hide words" aria-label="Hide entries containing these words">
     </div>
     <div class="tally">
@@ -28,21 +28,20 @@
     </div>
   </section>
 
-  <main>
-    <ul id="list"></ul>
-    <p id="empty" class="empty" hidden></p>
-  </main>
+  <div class="list-area">
+    <main>
+      <ul id="list"></ul>
+      <p id="empty" class="empty" hidden></p>
+    </main>
+    <div id="rail" class="rail" aria-hidden="true" hidden><div class="knob"></div></div>
+  </div>
 
   <footer>
     <div class="line">
       <label class="switch"><input id="monitor" type="checkbox"><span class="track"></span><span>Monitoring</span></label>
-      <label class="mode">Page button
-        <select id="bar-mode">
-          <option value="video">On video</option>
-          <option value="all">Everywhere</option>
-          <option value="off">Off</option>
-        </select>
-      </label>
+      <div class="mode">Page button
+        <div id="bar-mode" class="dd up end"></div>
+      </div>
     </div>
     <div class="line">
       <span class="hint">Other formats? Play or open the file, then refresh.</span>

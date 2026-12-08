@@ -39,7 +39,17 @@ test("never reports blocked hosts or segments", () => {
   }
   assert.equal(isSegmentPath("/v/chunklist.m3u8"), false);
   assert.equal(judge("https://a.example/x7", { "content-type": "video/mp2t" }).report, false);
-  assert.equal(judge("https://a.example/x7", { "content-type": "application/octet-stream" }).sniff, false);
+  assert.equal(judge("https://a.example/x7", { "content-type": "application/octet-stream" }).report, false);
+});
+
+test("playlists served as raw bytes under numbered paths are not lost", () => {
+  const raw = { "content-type": "application/octet-stream", "content-length": "68758" };
+  assert.equal(judge("https://a.example/1ebf-4da2/360p/video.m3u8", raw).reason, "media-extension");
+  assert.equal(judge("https://a.example/v1/chunk_1.m3u8", raw).report, true);
+  const unnamed = judge("https://a.example/1ebf/360p/video", raw);
+  assert.equal(unnamed.report, false);
+  assert.equal(unnamed.sniff, true);
+  assert.equal(judge("https://a.example/1/data", { "content-type": "binary/octet-stream" }).sniff, true);
 });
 
 test("playlist types are always reported", () => {

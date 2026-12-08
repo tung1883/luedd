@@ -73,6 +73,16 @@
     .menu.open { display:block; }
     .hd { padding:6px 9px 3px; font-size:10px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:#9A9DA5; }
     .note { padding:6px 9px; font-weight:400; color:#9A9DA5; }
+    .notice { width:270px; padding:9px; font-weight:400; line-height:1.4; }
+    .notice strong { display:block; color:#F26A63; font-weight:600; }
+    .notice p { margin:6px 0 8px; color:#C6C9D0; }
+    .actions { display:flex; flex-wrap:wrap; gap:6px; }
+    .menu .actions button { display:inline-flex; width:auto; padding:6px 10px; border:1px solid #4A4E58; }
+    .menu .actions button::before { content:none; }
+    .menu .actions button.main { background:#4FA3D8; border-color:#4FA3D8; color:#0D1216; font-weight:600; }
+    .notice details { margin-top:8px; color:#9A9DA5; }
+    .notice summary { cursor:pointer; }
+    .notice code { display:block; margin-top:6px; overflow-wrap:anywhere; font-size:11px; }
     .menu button.sel { color:#4FA3D8; }
     .menu button { display:block; position:relative; width:100%; box-sizing:border-box; padding:7px 9px 7px 22px; font-weight:400; border-radius:5px;
       white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -162,6 +172,31 @@
       return b;
     };
 
+    function failureNotice(error, retry) {
+      const notice = mk("div", "notice");
+      const actions = mk("div", "actions");
+      addBtn(actions, "Try again", retry, "main");
+      if (error.action === "open") {
+        addBtn(actions, "Open L\u00fcdd", () => send({ type: "focus-app" }));
+      } else if (error.action === "update") {
+        const copy = addBtn(actions, "Copy update command", async () => {
+          try {
+            await navigator.clipboard.writeText('python -m pip install --user -U "yt-dlp[default]"');
+            copy.textContent = "Copied";
+          } catch (_) {
+            copy.textContent = "Copy failed";
+          }
+        });
+      }
+      notice.append(mk("strong", "", error.title), mk("p", "", error.message), actions);
+      if (error.detail) {
+        const details = mk("details", "");
+        details.append(mk("summary", "", "Details"), mk("code", "", error.detail));
+        notice.appendChild(details);
+      }
+      return notice;
+    }
+
     // Menu = carousel choices, quality list (only when variants exist) and the
     // other sources (when the tab has several candidates).
     async function renderMenu() {
@@ -197,6 +232,14 @@
       if (probed.has(it.url)) return fill(probed.get(it.url));
       qslot.appendChild(mk("div", "note", "Checking qualities..."));
       const r = await send({ type: "bar-probe", url: it.url });
+      if (!r || r.error) {
+        // not remembered, so opening the menu again retries
+        if (cur !== it) return;
+        qslot.textContent = "";
+        const error = (r && r.error) || { title: "Could not check qualities", message: "Reload the page if this keeps happening." };
+        qslot.appendChild(failureNotice(error, () => renderMenu()));
+        return;
+      }
       probed.set(it.url, (r && r.variants) || []);
       if (cur !== it) return;
       fill(probed.get(it.url));

@@ -1,4 +1,5 @@
 import { normalizePageUrl } from "../lib/page-address.js";
+import { post } from "./app-link.js";
 import { appIdFor } from "./app-lookup.js";
 import { isActive } from "./app-state.js";
 import { queueSlide } from "./ig-requests.js";
@@ -25,10 +26,16 @@ async function download(message, sender) {
 
 async function probe(message, sender) {
   const id = await appIdFor(message.url, sender.tab);
-  return { variants: id ? await qualitiesOf(id) : [] };
+  return id ? qualitiesOf(id) : { variants: [] };
+}
+
+async function focusApp() {
+  const { ok } = await post("/focus-main", undefined, { method: "GET" });
+  return { ok };
 }
 
 export const barHandlers = {
+  "focus-app": focusApp,
   "bar-query": query,
   "bar-download": download,
   "bar-probe": probe,

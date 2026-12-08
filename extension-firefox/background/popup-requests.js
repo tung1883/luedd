@@ -27,7 +27,7 @@ async function add(message) {
 
 async function probe(message) {
   const id = await resolveId(message);
-  return { variants: id ? await qualitiesOf(id) : [] };
+  return id ? qualitiesOf(id) : { variants: [] };
 }
 
 async function preview(message) {

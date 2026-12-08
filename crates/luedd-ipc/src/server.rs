@@ -176,6 +176,9 @@ struct SyncResponse {
     ig_capture: Vec<String>,
     #[serde(rename = "qualityVariants", skip_serializing_if = "Option::is_none")]
     quality_variants: Option<Vec<luedd_media::quality::QualityOption>>,
+    /// Why a `/probe-quality` failed, shown in the quality menu.
+    #[serde(rename = "qualityError", skip_serializing_if = "Option::is_none")]
+    quality_error: Option<luedd_core::backend::ProbeFailure>,
     #[serde(rename = "previewDataUrl", skip_serializing_if = "Option::is_none")]
     preview_data_url: Option<String>,
     #[serde(rename = "previewKind", skip_serializing_if = "Option::is_none")]
@@ -263,6 +266,7 @@ fn sync_response(video_list: Vec<VideoListItem>, new_detection: Option<VideoList
         ig_scroll: None,
         ig_capture: Vec::new(),
         quality_variants: None,
+        quality_error: None,
         preview_data_url: None,
         preview_kind: None,
         preview_error: None,
@@ -2923,7 +2927,23 @@ async fn probe_quality(State(state): State<Arc<AppState>>, body: Bytes) -> Json<
         // auth tokens or no ".m3u8"/".mpd" suffix is sniffed inside `resolve`.
         let cfg = state.config.settings.get().await.backends;
         let backend = state.registry.resolve(&media.url, &ctx, &cfg).await;
-        backend.probe_qualities(&probe_req(media.url.clone(), ctx.clone(), cfg)).await.unwrap_or_default()
+        match backend.probe_qualities(&probe_req(media.url.clone(), ctx.clone(), cfg)).await {
+            Ok(variants) => variants,
+            // not cached, so the next click tries again
+            Err(e) => {
+                tracing::warn!(url = %media.url, error = %e, "quality probe failed");
+                let mut resp = default_sync_response(video_list(&state).await);
+                resp.quality_error = Some(e.downcast::<luedd_core::backend::ProbeFailure>().unwrap_or_else(|e| {
+                    luedd_core::backend::ProbeFailure {
+                        title: "Qualities unavailable",
+                        message: "L\u{fc}dd could not read this stream.",
+                        action: None,
+                        detail: e.to_string(),
+                    }
+                }));
+                return Json(resp);
+            }
+        }
     };
 
     state.quality_cache.lock().await.insert(media.url.clone(), variants.clone());
