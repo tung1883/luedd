@@ -1,4 +1,4 @@
-import { instagramProfileUser, normalizePageUrl } from "../lib/page-address.js";
+import { instagramProfileUser, instagramStoryKey, normalizePageUrl } from "../lib/page-address.js";
 import { post } from "./app-link.js";
 import { isActive } from "./app-state.js";
 import { cookieHeader, ext, getTab, queryTabs, tellTab, userAgent } from "./browser-api.js";
@@ -153,6 +153,24 @@ async function endCapture(job, { rest = false } = {}) {
   await closeCaptureTab(job);
 }
 
+async function openCaptureTab(job) {
+  const tab = await ext.tabs.create({ url: job.url, active: false });
+  job.tabId = tab.id;
+  job.opened = true;
+}
+
+async function useFreshTab(job) {
+  try {
+    await openCaptureTab(job);
+  } catch (error) {
+    log.warn("could not open a page to capture", error?.message);
+    return;
+  }
+  // the app may have stopped asking while the tab was opening
+  if (captures.get(job.url) === job) save();
+  else await closeCaptureTab(job);
+}
+
 async function captureStep(url) {
   const job = captures.get(url);
   if (!job || job.tabId == null) return;
@@ -163,6 +181,7 @@ async function captureStep(url) {
     if (!(await getTab(job.tabId))) return await endCapture(job);
     const reply = await tellTab(job.tabId, { type: "ig-capture-req", url });
     if (reply?.ok) await endCapture(job, { rest: true });
+    else if (reply && !job.opened) await useFreshTab(job); // the user's own tab does not have it
   } finally {
     busy.delete(url);
   }
@@ -174,15 +193,11 @@ async function startCapture(url) {
   const job = { url, startedAt: Date.now(), tabId: null, opened: false };
   captures.set(url, job); // takes the slot before any waiting
   try {
-    const wanted = normalizePageUrl(url);
-    const existing = await findLiveTab(address => normalizePageUrl(address) === wanted);
-    if (existing) {
-      job.tabId = existing.id;
-    } else {
-      const tab = await ext.tabs.create({ url, active: false });
-      job.tabId = tab.id;
-      job.opened = true;
-    }
+    const pageOf = address => instagramStoryKey(address) || normalizePageUrl(address);
+    const wanted = pageOf(url);
+    const existing = await findLiveTab(address => pageOf(address) === wanted);
+    if (existing) job.tabId = existing.id;
+    else await openCaptureTab(job);
   } catch (error) {
     log.warn("could not open a page to capture", error?.message);
     return endCapture(job, { rest: true });

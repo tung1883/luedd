@@ -60,6 +60,16 @@ export function instagramShortcode(value) {
   return match && !/^(audio|tags|locations|explore)$/.test(match[1]) ? match[1] : null;
 }
 
+/** "u:<user>" or "h:<highlight id>" for a story address, or null. All frames of a story share it. */
+export function instagramStoryKey(value) {
+  const path = instagramPath(value);
+  if (path === null) return null;
+  const highlight = /^\/stories\/highlights\/(\d+)/.exec(path);
+  if (highlight) return "h:" + highlight[1];
+  const user = /^\/stories\/([A-Za-z0-9._]+)/.exec(path);
+  return user && user[1] !== "highlights" ? "u:" + user[1].toLowerCase() : null;
+}
+
 /** User name when the address is that account's profile (or a tab below it). */
 export function instagramProfileUser(value) {
   const path = instagramPath(value);

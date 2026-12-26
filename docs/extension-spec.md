@@ -107,7 +107,9 @@ Delete: `register.html`, `register.js`, `xdm-logo-orange.png`, `disabled.html` (
 | `docs-print` | Chrome only: print the tab to an A4 PDF through the debugger, screen styles, no margins; always detach | ok, or fallback |
 | `ig-profile` | `pic`, `recent`, `all` | ok |
 | `ig-page-thumb`, `ig-capture` | forward | ok |
-| `ig-profile-meta`, `ig-json`, `ig-feed-item` | forward or detect, only while monitoring | none |
+| `ig-profile-meta`, `ig-feed-item` | forward or detect, only while monitoring | none |
+| `ig-json` | forward, only while monitoring. The page keeps the data and sends it again until `ok` | ok, reels; or waiting |
+| `ig-ready` | whether `ig-json` would be forwarded now | ok |
 
 The background also sends tabs: `bar-changed`, `ig-capture-req` (url), `ig-autoscroll`, `ig-ping`.
 
@@ -116,7 +118,8 @@ The background also sends tabs: `bar-changed`, `ig-capture-req` (url), `ig-autos
 - Carousel slide: fetch the post's items, find the hovered slide by file name (using neighbouring slides and their offsets), or take the only video; queue that one file.
 - Session: when a `sessionid` cookie exists, send `/ig/cookie` at most once a minute.
 - `igScroll`: use an open profile tab whose script answers `ig-ping`, else open a small unfocused popup window. Send `ig-autoscroll` about every 4 seconds while the app still asks, at most 15 minutes. Close only what was opened.
-- `igCapture`: for `https://www.instagram.com/` addresses, reuse a live tab or open an inactive one, request capture about every 5 seconds, at most 40 seconds, at most 3 pages at once. Close only what was opened.
+- `igCapture`: for `https://www.instagram.com/` addresses, reuse a live tab or open an inactive one, request capture about every 5 seconds, at most 40 seconds, at most 3 pages at once. All frames of one story count as the same page. If a reused tab cannot supply it, open an inactive one. Close only what was opened.
+- Stories and highlights: the page keeps the reels it received (20 minutes) and hands them over again when asked; without one it fetches the story page again, at most once a minute.
 
 ## 9. Popup
 

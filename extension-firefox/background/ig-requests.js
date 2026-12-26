@@ -50,9 +50,15 @@ async function profileMeta({ payload }) {
   if (isActive() && payload) await post("/ig/profilemeta", payload);
 }
 
+/** The page keeps its data until this says `ok`; `waiting` means the app is not there yet. */
 async function pageJson({ json }) {
-  if (isActive() && json) await post("/ig/json", { json });
+  if (!isActive()) return { ok: false, waiting: true };
+  if (!json) return { ok: false };
+  const { data } = await post("/ig/json", { json });
+  return { ok: data?.ok === true, reels: data?.reels || 0 };
 }
+
+const appReady = async () => ({ ok: isActive() });
 
 async function feedItem({ url }, sender) {
   if (!isActive() || !isPageHostUrl(url)) return;
@@ -65,5 +71,6 @@ export const instagramHandlers = {
   "ig-capture": capture,
   "ig-profile-meta": profileMeta,
   "ig-json": pageJson,
+  "ig-ready": appReady,
   "ig-feed-item": feedItem,
 };

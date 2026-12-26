@@ -138,6 +138,132 @@
         }
     }
 
+    // ---- captured JSON, kept until the app has it ----------------------------
+    // The app may be closed when the page receives its data, or be restarted
+    // later, and the page will not receive that data again. So everything waits
+    // in `unsent` until the app confirms it, and story reels stay in `stories`
+    // to be handed over again when the app asks.
+    const UNSENT_CHARS = 8 * 1024 * 1024;
+    const UNSENT_ITEMS = 40;
+    const UNSENT_TRIES = 3;          // refusals by a running app, not waiting for one
+    const STORIES_MAX = 60;
+    const STORY_TTL = 20 * 60 * 1000;
+    const STORY_LOAD_EVERY = 60 * 1000;
+    const unsent = [];               // { url, json, size, story, tries, sending }
+    const stories = new Map();       // "u:<user>" | "h:<highlight id>" -> { at, reel }
+    const storyLoads = new Map();    // same key -> when its page was last fetched
+
+    /** The background's reply, or null when it could not be reached. */
+    async function ask(message) {
+        try { return (await ext.runtime.sendMessage(message)) || null; } catch (e) { return null; }
+    }
+
+    // The same shape the app looks for (ingest_walk in instagram.rs).
+    function findReels(node, out, depth) {
+        if (!node || typeof node !== "object" || depth > 60) return;
+        if (Array.isArray(node)) { for (const n of node) findReels(n, out, depth + 1); return; }
+        const first = Array.isArray(node.items) ? node.items[0] : null;
+        const user = node.user && node.user.username;
+        if (first && typeof user === "string" && (first.image_versions2 || first.video_versions)) {
+            const highlight = /^highlight:(.+)$/.exec(String(node.id || ""));
+            out.push({ key: highlight ? "h:" + highlight[1] : "u:" + user.toLowerCase(), reel: node });
+            return;
+        }
+        for (const k in node) findReels(node[k], out, depth + 1);
+    }
+
+    /** Remembers the story reels in `json`; true when there were any. */
+    function rememberStories(json) {
+        const found = [];
+        findReels(json, found, 0);
+        for (const { key, reel } of found) {
+            stories.delete(key);     // re-insert, so the oldest is always first
+            stories.set(key, { at: Date.now(), reel });
+        }
+        while (stories.size > STORIES_MAX) stories.delete(stories.keys().next().value);
+        return found.length > 0;
+    }
+
+    function keepJson(url, json, size) {
+        unsent.push({ url, json, size: size || 0, story: rememberStories(json), tries: 0, sending: false });
+        let total = unsent.reduce((sum, e) => sum + e.size, 0);
+        while (total > UNSENT_CHARS || unsent.length > UNSENT_ITEMS) {
+            // feed and profile data goes before stories, oldest first
+            let i = unsent.findIndex(e => !e.sending && !e.story);
+            if (i < 0) i = unsent.findIndex(e => !e.sending);
+            if (i < 0) break;
+            total -= unsent.splice(i, 1)[0].size;
+        }
+        flushJson();
+    }
+
+    let flushing = false;
+    async function flushJson() {
+        if (flushing || !unsent.length || !alive()) return;
+        flushing = true;
+        try {
+            // a small question first: the data itself can be megabytes
+            const app = await ask({ type: "ig-ready" });
+            if (!app || !app.ok) return;
+            while (unsent.length) {
+                const entry = unsent[0];
+                entry.sending = true;
+                const r = await ask({ type: "ig-json", url: entry.url, json: entry.json });
+                entry.sending = false;
+                if (!r || r.waiting) return;
+                if (!r.ok && ++entry.tries < UNSENT_TRIES) return;
+                unsent.splice(unsent.indexOf(entry), 1);
+            }
+        } finally { flushing = false; }
+    }
+    setInterval(flushJson, 2500);
+
+    // ---- story / highlight capture on request --------------------------------
+    function storyKey(path) {
+        const highlight = /^\/stories\/highlights\/(\d+)/.exec(path);
+        if (highlight) return "h:" + highlight[1];
+        const user = /^\/stories\/([A-Za-z0-9._]+)/.exec(path);
+        return user && user[1] !== "highlights" ? "u:" + user[1].toLowerCase() : null;
+    }
+
+    // Load the story's own page again (a normal page request in the user's
+    // session, as for posts) and read the reel out of the JSON embedded in it.
+    async function loadStory(key) {
+        if (Date.now() - (storyLoads.get(key) || 0) < STORY_LOAD_EVERY) return;
+        storyLoads.set(key, Date.now());
+        const path = "/stories/" + (key[0] === "h" ? "highlights/" : "") + key.slice(2) + "/";
+        try {
+            const r = await fetch(path, { credentials: "include", headers: { Accept: "text/html" } });
+            if (!r.ok) { log("story: page", r.status); return; }
+            const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+            for (const s of doc.querySelectorAll('script[type="application/json"]')) {
+                const txt = s.textContent || "";
+                if (!/image_versions2|video_versions/.test(txt)) continue;
+                try { rememberStories(JSON.parse(txt)); } catch (e) { }
+            }
+        } catch (e) { log("story: page failed", e); }
+    }
+
+    /** Hands the app the story behind `path`; false when this page cannot. */
+    async function captureStory(path) {
+        const key = storyKey(path);
+        if (!key) return false;
+        const fresh = () => {
+            const hit = stories.get(key);
+            return hit && Date.now() - hit.at < STORY_TTL ? hit : null;
+        };
+        if (!fresh()) await loadStory(key);
+        const hit = fresh();
+        if (!hit) { log("story: nothing to capture for", key); return false; }
+        const r = await ask({ type: "ig-json", url: path, json: hit.reel });
+        return !!(r && r.ok && r.reels > 0);
+    }
+
+    function capture(url) {
+        const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+        return path.startsWith("/stories/") ? captureStory(path) : capturePost(url);
+    }
+
     // Scroll a profile slowly so the page loads (and we capture) its posts.
     let scrolling = false;
     async function autoScroll() {
@@ -160,7 +286,7 @@
             if (msg && msg.type === "ig-ping") { sendResponse({ ok: true }); return; }
             if (msg && msg.type === "ig-autoscroll") { autoScroll(); return; }
             if (!msg || msg.type !== "ig-capture-req" || !msg.url) return;
-            capturePost(msg.url).then(ok => sendResponse({ ok }), () => sendResponse({ ok: false }));
+            capture(msg.url).then(ok => sendResponse({ ok }), () => sendResponse({ ok: false }));
             return true;
         });
     } catch (e) { }
@@ -171,8 +297,9 @@
         const d = e.data;
         if (e.source !== window || !d || d.__ludd !== "ig-json" || !d.json) return;
         if (!alive()) return;
-        try { ext.runtime.sendMessage({ type: "ig-json", url: d.url, json: d.json }); } catch (err) { }
+        keepJson(d.url, d.json, Number(d.size));
     });
+    window.postMessage({ __ludd: "ig-listening" }, "*");   // ig-hook.js now hands over what it held back
 
     // Story reels (and some profile / post data) arrive inside the page's own
     // embedded JSON, not through a request the hook could see. Scan those too.
@@ -184,7 +311,7 @@
             scanned.add(s);
             const txt = s.textContent || "";
             if (txt.length > 6 * 1024 * 1024 || !/image_versions2|video_versions/.test(txt)) continue;
-            try { ext.runtime.sendMessage({ type: "ig-json", url: location.pathname, json: JSON.parse(txt) }); } catch (e) { }
+            try { keepJson(location.pathname, JSON.parse(txt), txt.length); } catch (e) { }
         }
     }
     setInterval(scanEmbedded, 2500);
